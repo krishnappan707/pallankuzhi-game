@@ -1,0 +1,959 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pallankuzhi — Board</title>
+  <style>
+    * { box-sizing: border-box; font-family: Georgia, serif; }
+    body {
+      margin: 0;
+      background: #120a06;
+      color: #fff3d8;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 10px 16px 28px;
+    }
+    .wrap {
+      width: 100%;
+      max-width: 1180px;
+    }
+    .header {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      margin-top: 6px;
+    }
+    .header-line {
+      flex: 1;
+      height: 2px;
+      background: #8a6228;
+    }
+    .title-box { text-align: center; }
+    .title-box h1 {
+      margin: 0;
+      font-size: 28px;
+      letter-spacing: 2px;
+      color: #d9a548;
+    }
+    .mode-sub {
+      font-size: 10px;
+      font-weight: bold;
+      color: #e5c896;
+      letter-spacing: 1px;
+      margin-top: 2px;
+    }
+    .status-bar {
+      margin-top: 10px;
+      background: #3c160a;
+      border: 2px solid #140802;
+      padding: 10px 16px;
+      text-align: center;
+      font-weight: bold;
+      font-size: 14px;
+      color: #fff3d8;
+    }
+    .scores {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      gap: 18px;
+      margin: 10px 0 6px;
+    }
+    .chip {
+      background: #3c160a;
+      border: 1px solid #d9a548;
+      padding: 6px 24px;
+      text-align: center;
+      min-width: 130px;
+    }
+    .chip span {
+      display: block;
+      font-size: 10px;
+      font-weight: bold;
+      color: #d9b67c;
+    }
+    .chip strong {
+      font-size: 20px;
+      font-family: Verdana, sans-serif;
+      color: #f0c878;
+    }
+    .star { color: #d9a548; font-size: 18px; }
+    .banks-row {
+      display: flex;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 6px;
+    }
+    .banks-row canvas {
+      display: block;
+      width: 580px;
+      max-width: 100%;
+      height: 92px;
+    }
+    .board-canvas {
+      display: block;
+      width: 1180px;
+      max-width: 100%;
+      height: 480px;
+      margin: 0 auto;
+      cursor: pointer;
+    }
+    .bottom-bar {
+      display: flex;
+      justify-content: flex-end;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 12px;
+    }
+    .wood-btn {
+      background: #5a2412;
+      color: #fff3d8;
+      border: 1px solid #d9a548;
+      padding: 8px 14px;
+      font-size: 12px;
+      font-weight: bold;
+      cursor: pointer;
+    }
+    .wood-btn:hover { background: #7a3a20; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <!-- Header -->
+    <div class="header">
+      <div class="header-line"></div>
+      <div class="title-box">
+        <h1>PALLANKUZHI</h1>
+        <div id="mode-sub" class="mode-sub">MODE: 2 PLAYERS</div>
+      </div>
+      <div class="header-line"></div>
+    </div>
+
+    <!-- Status Plaque -->
+    <div id="status" class="status-bar"></div>
+
+    <!-- Score Chips -->
+    <div class="scores">
+      <div class="chip">
+        <span id="p1-chip-title">PLAYER 1</span>
+        <strong id="p1-score">0</strong>
+      </div>
+      <div class="star">✦</div>
+      <div class="chip">
+        <span id="p2-chip-title">PLAYER 2</span>
+        <strong id="p2-score">0</strong>
+      </div>
+    </div>
+
+    <!-- Twin Oval Storage Banks (Player 1 left, Player 2 right) -->
+    <div class="banks-row">
+      <canvas id="bank1" width="580" height="92"></canvas>
+      <canvas id="bank2" width="580" height="92"></canvas>
+    </div>
+
+    <!-- Main Rosewood Board -->
+    <canvas id="board" class="board-canvas" width="1180" height="480"></canvas>
+
+    <!-- Bottom Controls -->
+    <div class="bottom-bar">
+      <button class="wood-btn" onclick="window.location.href='index.html'">☰ Modes</button>
+      <button class="wood-btn" onclick="resetGame()">⟳ New Game</button>
+      <button class="wood-btn" onclick="endGameNow()">⏹ End Game</button>
+      <button class="wood-btn" onclick="showStats()">📊 Stats</button>
+      <button class="wood-btn" onclick="showRules()">ℹ How to Play</button>
+    </div>
+  </div>
+
+  <script>
+    // ------------------------------------------------------------------
+    // 1. CIRCULAR LINKED LIST (14 Pits: 1-7 bottom = P1, 8-14 top = P2/CPU)
+    // ------------------------------------------------------------------
+    class Pit {
+      constructor(id) {
+        this.id = id;
+        this.seeds = 6;
+        this.active = true;
+        this.next = null;
+      }
+    }
+
+    function createCircularBoard() {
+      const head = new Pit(1);
+      let tail = head;
+      for (let i = 2; i <= 14; i++) {
+        tail.next = new Pit(i);
+        tail = tail.next;
+      }
+      tail.next = head;
+      return head;
+    }
+
+    // ------------------------------------------------------------------
+    // 2. STATE & MODE PARSING
+    // ------------------------------------------------------------------
+    const params = new URLSearchParams(window.location.search);
+    const rawMode = params.get("mode");
+    const mode = ["1v1", "ai_easy", "ai_smart"].includes(rawMode) ? rawMode : "1v1";
+
+    const MODE_LABELS = {
+      "1v1": "2 PLAYERS",
+      "ai_easy": "NORMAL MODE CPU",
+      "ai_smart": "SMART CPU",
+    };
+
+    const isAiMode = () => mode === "ai_easy" || mode === "ai_smart";
+    const p1Name = () => (isAiMode() ? "Player 1 (You)" : "Player 1");
+    const p2Name = () => (mode === "ai_easy" ? "Normal Mode CPU" : mode === "ai_smart" ? "Smart CPU" : "Player 2");
+
+    const canvas = document.getElementById("board");
+    const ctx = canvas.getContext("2d");
+    const bank1Canvas = document.getElementById("bank1");
+    const bank2Canvas = document.getElementById("bank2");
+
+    let head = createCircularBoard();
+    let scores = { 1: 0, 2: 0 };
+    let turn = 1;
+    let roundNum = 1;
+    let animating = false;
+    let gameGen = 0;
+    let pitCoords = {};
+
+    document.getElementById("mode-sub").textContent = `MODE: ${MODE_LABELS[mode]}`;
+    document.getElementById("p1-chip-title").textContent = p1Name().toUpperCase();
+    document.getElementById("p2-chip-title").textContent = p2Name().toUpperCase();
+
+    function getPit(id) {
+      let cur = head;
+      for (let i = 0; i < 14; i++) {
+        if (cur.id === id) return cur;
+        cur = cur.next;
+      }
+      return null;
+    }
+
+    function nextActivePit(pit) {
+      let cur = pit.next;
+      while (!cur.active) cur = cur.next;
+      return cur;
+    }
+
+    function setStatus(msg) {
+      document.getElementById("status").textContent = `ROUND ${roundNum}   •   ${msg}`;
+    }
+
+    function resetGame() {
+      gameGen++;
+      head = createCircularBoard();
+      scores = { 1: 0, 2: 0 };
+      turn = 1;
+      roundNum = 1;
+      animating = false;
+      setStatus(
+        isAiMode()
+          ? "Your Turn: choose a pit from the BOTTOM row (1-7)"
+          : "Player 1's Turn: choose a pit from the BOTTOM row (1-7)"
+      );
+      renderAll();
+    }
+
+    function showStats() {
+      alert(
+        `Match Stats:\n• Mode: ${MODE_LABELS[mode]}\n• Round: ${roundNum}\n` +
+        `• ${p1Name()} Store Bank: ${scores[1]} seeds\n• ${p2Name()} Store Bank: ${scores[2]} seeds`
+      );
+    }
+
+    function showRules() {
+      alert(
+        "PALLANKUZHI RULES:\n\n" +
+        "1. Pits & Turns: Player 1 owns bottom pits (1-7); Player 2 / CPU owns top pits (8-14).\n" +
+        "2. Pasu Rule (4 Seeds): Whenever any pit reaches 4 seeds during sowing, its owner captures those 4 seeds.\n" +
+        "3. Capture Rule: Landing in an empty pit captures all seeds from the next active pit.\n" +
+        "4. Round End & Shortage: Leftover seeds go to their owner's bank, pits refill at 6 seeds each, and if a side cannot refill even one pit (< 6 seeds), the game ends."
+      );
+    }
+
+    function endGameNow() {
+      if (animating) return;
+      let cur = head;
+      for (let i = 0; i < 14; i++) {
+        if (cur.seeds > 0) {
+          scores[cur.id <= 7 ? 1 : 2] += cur.seeds;
+          cur.seeds = 0;
+        }
+        cur = cur.next;
+      }
+      renderAll();
+      const winner = scores[1] > scores[2] ? p1Name() : scores[2] > scores[1] ? p2Name() : "Tie";
+      alert(
+        `Game Over! ${winner === "Tie" ? "It's a Tie!" : winner + " Wins!"}\n\n` +
+        `Final Scores:\n• ${p1Name()}: ${scores[1]} seeds\n• ${p2Name()}: ${scores[2]} seeds`
+      );
+      resetGame();
+    }
+
+    // ------------------------------------------------------------------
+    // 3. VALIDATION
+    // ------------------------------------------------------------------
+    function validateMove(pitId, fromAi = false) {
+      if (animating) return { ok: false, reason: "Please wait for the current sowing animation to finish." };
+      if (isAiMode() && turn === 2 && !fromAi) return { ok: false, reason: `${p2Name()} is taking its turn.` };
+      if (turn === 1 && (pitId < 1 || pitId > 7)) {
+        alert(`🔒 It's Player 1's turn! Cannot play on ${p2Name()}'s side.`);
+        return { ok: false };
+      }
+      if (turn === 2 && (pitId < 8 || pitId > 14)) {
+        if (!fromAi) alert(`🔒 It's ${p2Name()}'s turn! Cannot play on Player 1 side.`);
+        return { ok: false };
+      }
+      const pit = getPit(pitId);
+      if (!pit || !pit.active) {
+        if (!fromAi) alert("This pit is dead/inactive for this round!");
+        return { ok: false };
+      }
+      if (pit.seeds === 0) {
+        if (!fromAi) alert("This pit is empty! Choose another.");
+        return { ok: false };
+      }
+      return { ok: true, pit };
+    }
+
+    // ------------------------------------------------------------------
+    // 4. SOZHI (COWRIE SHELL) RENDERING — matches earlier look
+    // ------------------------------------------------------------------
+    function drawSozhi(c, x, y, angle = 0, scale = 1, showBelly = false) {
+      c.save();
+      c.translate(x, y);
+      c.rotate(angle);
+      c.scale(scale, scale);
+
+      // Soft shadow
+      c.fillStyle = "rgba(0, 0, 0, 0.45)";
+      c.beginPath();
+      c.ellipse(1.5, 2.5, 9.5, 6.8, 0, 0, Math.PI * 2);
+      c.fill();
+
+      // Ivory shell body
+      const grad = c.createRadialGradient(-2, -2, 1, 0, 0, 10);
+      grad.addColorStop(0, "#ffffff");
+      grad.addColorStop(0.65, "#f5ecd7");
+      grad.addColorStop(1, "#cbb892");
+
+      c.fillStyle = grad;
+      c.strokeStyle = "#9c8760";
+      c.lineWidth = 1;
+      c.beginPath();
+      c.ellipse(0, 0, 9.2, 6.4, 0, 0, Math.PI * 2);
+      c.fill();
+      c.stroke();
+
+      if (showBelly) {
+        // Central curved slit + tiny cowrie teeth
+        c.strokeStyle = "#5c492e";
+        c.lineWidth = 1.4;
+        c.beginPath();
+        c.moveTo(-6, 0);
+        c.quadraticCurveTo(0, 1.5, 6, 0);
+        c.stroke();
+
+        c.strokeStyle = "#8a7350";
+        c.lineWidth = 0.9;
+        for (let tx = -4.5; tx <= 4.5; tx += 1.8) {
+          c.beginPath();
+          c.moveTo(tx, -2.2);
+          c.lineTo(tx, -0.4);
+          c.moveTo(tx, 2.2);
+          c.lineTo(tx, 0.4);
+          c.stroke();
+        }
+      } else {
+        // Smooth glossy highlight on domed back
+        c.fillStyle = "rgba(255, 255, 255, 0.7)";
+        c.beginPath();
+        c.ellipse(-2.2, -2.2, 3.8, 1.8, -0.3, 0, Math.PI * 2);
+        c.fill();
+      }
+
+      c.restore();
+    }
+
+    function drawSeedCluster(cx, cy, count, pitId) {
+      if (count <= 0) return;
+      const shown = Math.min(count, 14);
+      // Two cluster shapes alternating by pitId so pits look natural & distinct
+      const patternA = [
+        [-10, -4, -0.4, false],
+        [2, -8, 0.2, false],
+        [12, -2, 0.5, true],
+        [-5, 6, -0.2, false],
+        [7, 7, 0.3, false],
+        [0, 14, -0.1, true],
+      ];
+      const patternB = [
+        [-6, -12, 0.4, false],
+        [5, -8, -0.3, false],
+        [-2, -2, 0.1, true],
+        [9, 3, -0.4, false],
+        [-4, 6, 0.3, false],
+        [3, 13, -0.2, true],
+      ];
+      const base = pitId % 2 === 0 ? patternA : patternB;
+
+      for (let i = 0; i < shown; i++) {
+        if (i < base.length) {
+          const [dx, dy, ang, belly] = base[i];
+          drawSozhi(ctx, cx + dx, cy + dy, ang, 0.88, belly);
+        } else {
+          const extraIdx = i - base.length;
+          const a = ((extraIdx * 62 + pitId * 25) % 360) * (Math.PI / 180);
+          const rad = 11 + (extraIdx % 2) * 8;
+          drawSozhi(
+            ctx,
+            cx + Math.cos(a) * rad,
+            cy + Math.sin(a) * rad * 0.8,
+            a * 0.4,
+            0.84,
+            extraIdx % 2 === 0
+          );
+        }
+      }
+
+      if (count > 14) {
+        ctx.fillStyle = "#f0c878";
+        ctx.font = "bold 10px Verdana";
+        ctx.textAlign = "center";
+        ctx.fillText(`+${count - 14}`, cx, cy + 34);
+      }
+    }
+
+    // ------------------------------------------------------------------
+    // 5. TKINTER-STYLE ROSEWOOD BOARD & OVAL BANKS
+    // ------------------------------------------------------------------
+    function drawMedallion(cx, cy, r = 12) {
+      ctx.fillStyle = "#3c160a";
+      ctx.strokeStyle = "#d9a548";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.strokeStyle = "#d9a548";
+      ctx.lineWidth = 1;
+      for (let i = 0; i < 8; i++) {
+        const a = (i * 45 * Math.PI) / 180;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.lineTo(cx + (r - 3) * Math.cos(a), cy + (r - 3) * Math.sin(a));
+        ctx.stroke();
+      }
+      ctx.fillStyle = "#f0c878";
+      ctx.beginPath();
+      ctx.arc(cx, cy, 3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    function drawRopeBorder(x1, y1, x2, y2) {
+      ctx.strokeStyle = "#d9a548";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(x1, y1, x2 - x1, y2 - y1);
+
+      ctx.strokeStyle = "#8a6228";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(x1 + 5, y1 + 5, x2 - x1 - 10, y2 - y1 - 10);
+
+      ctx.strokeStyle = "#8a6228";
+      for (let x = x1; x < x2; x += 16) {
+        ctx.beginPath();
+        ctx.moveTo(x, y1);
+        ctx.lineTo(x, y1 + 5);
+        ctx.moveTo(x, y2);
+        ctx.lineTo(x, y2 - 5);
+        ctx.stroke();
+      }
+    }
+
+    function drawWoodPlanks(x1, y1, x2, y2) {
+      const tones = ["#3c160a", "#5a2412", "#7a3a20", "#5a2412", "#3c160a"];
+      const bandH = 21.5;
+      let y = y1;
+      let i = 0;
+      while (y < y2) {
+        ctx.fillStyle = tones[i % tones.length];
+        ctx.fillRect(x1, y, x2 - x1, Math.min(bandH, y2 - y));
+        y += bandH;
+        i++;
+      }
+      ctx.strokeStyle = "#2e1208";
+      ctx.lineWidth = 1;
+      for (let x = x1 + 150; x < x2; x += 150) {
+        ctx.beginPath();
+        ctx.moveTo(x, y1);
+        ctx.lineTo(x, y2);
+        ctx.stroke();
+      }
+    }
+
+    function drawBoard() {
+      const W = 1180, H = 480;
+      ctx.clearRect(0, 0, W, H);
+
+      ctx.fillStyle = "#0a0503";
+      ctx.fillRect(16, 18, W - 26, H - 24);
+
+      ctx.fillStyle = "#140802";
+      ctx.strokeStyle = "#3c160a";
+      ctx.lineWidth = 6;
+      ctx.fillRect(8, 10, W - 22, H - 22);
+      ctx.strokeRect(8, 10, W - 22, H - 22);
+
+      drawRopeBorder(24, 26, W - 30, H - 28);
+      drawWoodPlanks(40, 42, W - 46, H - 44);
+
+      ctx.strokeStyle = "#3c160a";
+      ctx.lineWidth = 3;
+      ctx.strokeRect(40, 42, W - 86, H - 86);
+
+      ctx.strokeStyle = "#2e1208";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(44, 46, W - 94, H - 94);
+
+      for (const [fx, fy] of [[70, 70], [W - 76, 70], [70, H - 74], [W - 76, H - 74]]) {
+        drawMedallion(fx, fy);
+      }
+
+      ctx.fillStyle = "#3c160a";
+      ctx.strokeStyle = "#d9a548";
+      ctx.lineWidth = 1;
+      ctx.fillRect(W / 2 - 110, 36, 220, 32);
+      ctx.strokeRect(W / 2 - 110, 36, 220, 32);
+
+      ctx.fillStyle = "#f0c878";
+      ctx.font = "bold 14px Georgia";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText("❖ PALLANKUZHI ❖", W / 2, 52);
+
+      ctx.strokeStyle = "#2e1208";
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.moveTo(150, H / 2);
+      ctx.lineTo(W - 156, H / 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = "#8a6228";
+      ctx.lineWidth = 1;
+      ctx.setLineDash([9, 7]);
+      ctx.beginPath();
+      ctx.moveTo(150, H / 2);
+      ctx.lineTo(W - 156, H / 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      const radius = 40;
+      const rowTopY = H / 2 - 100;
+      const rowBottomY = H / 2 + 100;
+      const leftX = 150;
+      const rightX = W - 150;
+      const colGap = (rightX - leftX) / 6;
+
+      [14, 13, 12, 11, 10, 9, 8].forEach((pitId, idx) => {
+        const p = getPit(pitId);
+        drawPit(leftX + idx * colGap, rowTopY, radius, p.id, p.seeds, p.active, 2);
+      });
+
+      [1, 2, 3, 4, 5, 6, 7].forEach((pitId, idx) => {
+        const p = getPit(pitId);
+        drawPit(leftX + idx * colGap, rowBottomY, radius, p.id, p.seeds, p.active, 1);
+      });
+
+      ctx.fillStyle = "#caa978";
+      ctx.font = "italic 10px Arial";
+      ctx.fillText("seeds travel: 1→2→...→7→8→9...→14→1 (looping)", W / 2, H - 16);
+    }
+
+    function drawPit(cx, cy, radius, pitId, seedCount, active, owner) {
+      pitCoords[pitId] = { cx, cy, r: radius };
+      const badgeY = owner === 2 ? cy - radius - 20 : cy + radius + 20;
+
+      ctx.fillStyle = "rgba(0, 0, 0, 0.35)";
+      ctx.beginPath();
+      ctx.arc(cx, cy + 3, radius + 8, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (!active) {
+        ctx.fillStyle = "#241209";
+        ctx.strokeStyle = "#1a0c05";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(cx, cy, radius + 4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = "#100805";
+        ctx.beginPath();
+        ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = "#5a4330";
+        ctx.font = "italic 10px Arial";
+        ctx.textAlign = "center";
+        ctx.fillText("dead", cx, cy + 3);
+
+        drawBadge(cx, badgeY, seedCount, "#6e573e");
+        return;
+      }
+
+      const isTurn = turn === owner;
+      ctx.fillStyle = "#5c2a12";
+      ctx.strokeStyle = isTurn ? "#d9a548" : "#8a6228";
+      ctx.lineWidth = isTurn ? 3 : 2;
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius + 7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = "#3c160a";
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius + 2, 0, Math.PI * 2);
+      ctx.fill();
+
+      const rings = ["#2c1409", "#1c0c05", "#120702", "#090301", "#030100"];
+      for (let idx = 0; idx < rings.length; idx++) {
+        const frac = (rings.length - idx) / rings.length;
+        const rr = radius * frac;
+        const ox = -1.5 * (rings.length - idx);
+        const oy = -2.0 * (rings.length - idx);
+        ctx.fillStyle = rings[idx];
+        ctx.beginPath();
+        ctx.arc(cx + ox, cy + oy, rr, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.strokeStyle = "#5c2a12";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius - 3, (250 * Math.PI) / 180, (330 * Math.PI) / 180);
+      ctx.stroke();
+
+      drawSeedCluster(cx, cy, seedCount, pitId);
+      drawBadge(cx, badgeY, seedCount, "#f0c878");
+    }
+
+    function drawBadge(cx, cy, textVal, textColor) {
+      ctx.fillStyle = "#3c160a";
+      ctx.strokeStyle = "#d9a548";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, 16, 12, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = textColor;
+      ctx.font = "bold 11px Arial";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(String(textVal), cx, cy + 0.5);
+    }
+
+    function drawBank(bankEl, player) {
+      const c = bankEl.getContext("2d");
+      const W = 580;
+      c.clearRect(0, 0, W, 92);
+      const cx = W / 2;
+      const ow = 170, oh = 30, oy = 36;
+
+      c.fillStyle = "#20100a";
+      c.strokeStyle = "#d9a548";
+      c.lineWidth = 3;
+      c.beginPath();
+      c.ellipse(cx, oy, ow, oh, 0, 0, Math.PI * 2);
+      c.fill();
+      c.stroke();
+
+      c.strokeStyle = "#8a6228";
+      c.lineWidth = 1;
+      c.beginPath();
+      c.ellipse(cx, oy, ow - 8, oh - 7, 0, 0, Math.PI * 2);
+      c.stroke();
+
+      const score = scores[player];
+      const shown = Math.min(score, 12);
+      for (let i = 0; i < shown; i++) {
+        const col = i % 6;
+        const row = Math.floor(i / 6);
+        const xx = cx - 100 + col * 40 + (((player * 13 + i * 7) % 9) - 4);
+        const yy = oy - 11 + row * 22 + (((player * 5 + i * 11) % 5) - 2);
+        drawSozhi(c, xx, yy, (i * 0.4) - 0.5, 0.85, i % 3 === 0);
+      }
+
+      const labelName = player === 1 ? p1Name().toUpperCase() : p2Name().toUpperCase();
+      c.fillStyle = "#f0c878";
+      c.font = "bold 12px Georgia";
+      c.textAlign = "center";
+      c.textBaseline = "middle";
+      c.fillText(`${labelName}  •  ${score} seeds`, cx, oy + oh + 16);
+    }
+
+    function renderAll() {
+      document.getElementById("p1-score").textContent = scores[1];
+      document.getElementById("p2-score").textContent = scores[2];
+      drawBank(bank1Canvas, 1);
+      drawBank(bank2Canvas, 2);
+      drawBoard();
+    }
+
+    // ------------------------------------------------------------------
+    // 6. CLICK & SOWING LOGIC
+    // ------------------------------------------------------------------
+    canvas.addEventListener("click", (e) => {
+      const rect = canvas.getBoundingClientRect();
+      const mx = (e.clientX - rect.left) * (canvas.width / rect.width);
+      const my = (e.clientY - rect.top) * (canvas.height / rect.height);
+
+      for (const [idStr, box] of Object.entries(pitCoords)) {
+        if (Math.hypot(mx - box.cx, my - box.cy) <= box.r + 4) {
+          startMove(Number(idStr), false);
+          return;
+        }
+      }
+    });
+
+    function startMove(pitId, fromAi) {
+      const check = validateMove(pitId, fromAi);
+      if (!check.ok) {
+        if (check.reason) setStatus(check.reason);
+        return;
+      }
+
+      animating = true;
+      const pit = check.pit;
+      const hand = pit.seeds;
+      pit.seeds = 0;
+      const actor = fromAi ? p2Name() : `Player ${turn}`;
+      setStatus(`${actor} sowing from Pit ${pitId}...`);
+      renderAll();
+      sowSequence(pit, hand, gameGen);
+    }
+
+    function sowSequence(current, hand, gen) {
+      if (gen !== gameGen) return;
+
+      if (hand > 0) {
+        current = nextActivePit(current);
+        current.seeds += 1;
+        hand--;
+        setStatus(`Sowing into Pit ${current.id}... (${hand} seeds remaining in hand)`);
+        renderAll();
+
+        if (current.seeds === 4) {
+          current.seeds = 0;
+          const owner = current.id <= 7 ? 1 : 2;
+          const ownerName = owner === 1 ? "Player 1" : p2Name();
+          scores[owner] += 4;
+          setStatus(`✨ PASU RULE! Pit ${current.id} reached 4 seeds! ${ownerName} collected 4 seeds!`);
+          renderAll();
+        }
+
+        setTimeout(() => sowSequence(current, hand, gen), 350);
+        return;
+      }
+
+      const nextP = nextActivePit(current);
+      if (nextP.seeds > 0) {
+        const picked = nextP.seeds;
+        nextP.seeds = 0;
+        setStatus(`➡️ Pit ${nextP.id} has seeds. Picking them up to continue...`);
+        renderAll();
+        setTimeout(() => sowSequence(nextP, picked, gen), 450);
+        return;
+      }
+
+      const capP = nextActivePit(nextP);
+      if (capP.seeds > 0) {
+        const captured = capP.seeds;
+        capP.seeds = 0;
+        const capName = turn === 1 ? "Player 1" : p2Name();
+        scores[turn] += captured;
+        setStatus(`🎯 CAPTURE! Pit ${nextP.id} empty. ${capName} captured ${captured} seeds from Pit ${capP.id}!`);
+      } else {
+        setStatus("Turn ended. Two consecutive empty pits found.");
+      }
+
+      renderAll();
+      turn = turn === 1 ? 2 : 1;
+      animating = false;
+
+      if (isSideEmpty(turn)) {
+        triggerNextRoundRedistribution();
+        return;
+      }
+
+      if (turn === 1) {
+        setStatus(
+          isAiMode()
+            ? "Turn finished. Your Turn (BOTTOM row 1-7). Click a pit."
+            : "Turn finished. Player 1's Turn (BOTTOM row 1-7). Click a pit."
+        );
+        renderAll();
+      } else if (isAiMode()) {
+        setStatus(`${p2Name()} is thinking...`);
+        renderAll();
+        setTimeout(() => runAiTurn(gen), 650);
+      } else {
+        setStatus("Turn finished. Player 2's Turn (TOP row 8-14). Click a pit.");
+        renderAll();
+      }
+    }
+
+    function isSideEmpty(player) {
+      let cur = head;
+      for (let i = 0; i < 14; i++) {
+        if (player === 1 && cur.id >= 1 && cur.id <= 7 && cur.active && cur.seeds > 0) return false;
+        if (player === 2 && cur.id >= 8 && cur.id <= 14 && cur.active && cur.seeds > 0) return false;
+        cur = cur.next;
+      }
+      return true;
+    }
+
+    function triggerNextRoundRedistribution() {
+      let cur = head;
+      for (let i = 0; i < 14; i++) {
+        if (cur.seeds > 0) {
+          scores[cur.id <= 7 ? 1 : 2] += cur.seeds;
+          cur.seeds = 0;
+        }
+        cur = cur.next;
+      }
+
+      const p1Count = Math.min(7, Math.floor(scores[1] / 6));
+      const p2Count = Math.min(7, Math.floor(scores[2] / 6));
+      const n1 = p1Name();
+      const n2 = p2Name();
+
+      if (p1Count === 0 || p2Count === 0) {
+        const winner = scores[1] > scores[2] ? n1 : scores[2] > scores[1] ? n2 : "Nobody (Tie)";
+        renderAll();
+        alert(
+          `Game Over! ${winner === "Nobody (Tie)" ? "It's a Tie!" : "🎉 Hooray! " + winner + " Wins the Game!"}\n\n` +
+          `Final Bank Scores:\n• ${n1}: ${scores[1]} seeds\n• ${n2}: ${scores[2]} seeds`
+        );
+        resetGame();
+        return;
+      }
+
+      scores[1] -= p1Count * 6;
+      scores[2] -= p2Count * 6;
+
+      cur = head;
+      for (let i = 0; i < 14; i++) {
+        if (cur.id <= 7) {
+          cur.active = cur.id <= p1Count;
+          cur.seeds = cur.active ? 6 : 0;
+        } else {
+          const offset = cur.id - 7;
+          cur.active = offset <= p2Count;
+          cur.seeds = cur.active ? 6 : 0;
+        }
+        cur = cur.next;
+      }
+
+      roundNum++;
+      turn = 1;
+      renderAll();
+      alert(
+        `Round ${roundNum} Starting!\n\nRound completed and seeds redistributed!\n` +
+        `• ${n1} active pits: ${p1Count}/7\n• ${n2} active pits: ${p2Count}/7`
+      );
+      setStatus(isAiMode() ? "Your Turn: choose a pit from the BOTTOM row (1-7)" : "Player 1's Turn: choose a pit from the BOTTOM row (1-7)");
+      renderAll();
+    }
+
+    // ------------------------------------------------------------------
+    // 7. AI OPPONENT (NORMAL MODE CPU VS SMART CPU)
+    // ------------------------------------------------------------------
+    function runAiTurn(gen) {
+      if (gen !== gameGen || !isAiMode() || turn !== 2 || animating) return;
+      const validPits = [];
+      let cur = head;
+      for (let i = 0; i < 14; i++) {
+        if (cur.id >= 8 && cur.id <= 14 && cur.active && cur.seeds > 0) validPits.push(cur.id);
+        cur = cur.next;
+      }
+      if (!validPits.length) return;
+
+      if (mode === "ai_easy") {
+        startMove(validPits[Math.floor(Math.random() * validPits.length)], true);
+        return;
+      }
+
+      let bestScore = -Infinity;
+      let bestPits = [];
+      for (const pid of validPits) {
+        const s = simulateAiMove(pid);
+        if (s > bestScore) {
+          bestScore = s;
+          bestPits = [pid];
+        } else if (s === bestScore) {
+          bestPits.push(pid);
+        }
+      }
+      startMove(bestPits[Math.floor(Math.random() * bestPits.length)], true);
+    }
+
+    function simulateAiMove(startPitId) {
+      const seeds = Array(15).fill(0);
+      const active = Array(15).fill(false);
+      let cur = head;
+      for (let i = 0; i < 14; i++) {
+        seeds[cur.id] = cur.seeds;
+        active[cur.id] = cur.active;
+        cur = cur.next;
+      }
+      const nextAct = (id) => {
+        let n = (id % 14) + 1;
+        while (!active[n]) n = (n % 14) + 1;
+        return n;
+      };
+
+      let aiGain = 0;
+      let p1Gain = 0;
+      let currId = startPitId;
+      let hand = seeds[currId];
+      seeds[currId] = 0;
+
+      for (let steps = 0; steps < 300; steps++) {
+        while (hand > 0) {
+          currId = nextAct(currId);
+          seeds[currId]++;
+          hand--;
+          if (seeds[currId] === 4) {
+            seeds[currId] = 0;
+            if (currId >= 8 && currId <= 14) aiGain += 4;
+            else p1Gain += 4;
+          }
+        }
+        const nxtId = nextAct(currId);
+        if (seeds[nxtId] > 0) {
+          hand = seeds[nxtId];
+          seeds[nxtId] = 0;
+          currId = nxtId;
+        } else {
+          const capId = nextAct(nxtId);
+          if (seeds[capId] > 0) {
+            aiGain += seeds[capId];
+            seeds[capId] = 0;
+          }
+          break;
+        }
+      }
+      return aiGain - p1Gain;
+    }
+
+    resetGame();
+  </script>
+</body>
+</html>

@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pallankuzhi — Choose Mode</title>
+  <style>
+    * { box-sizing: border-box; font-family: Georgia, serif; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: #120a06;
+      color: #fff3d8;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .card-box {
+      width: 100%;
+      max-width: 560px;
+      background: #3c160a;
+      border: 2px solid #d9a548;
+      padding: 36px 40px;
+      text-align: center;
+      box-shadow: 0 18px 45px rgba(0, 0, 0, 0.75);
+    }
+    h1 {
+      margin: 0;
+      font-size: 32px;
+      color: #f0c878;
+      letter-spacing: 2px;
+    }
+    .subtitle {
+      margin: 8px 0 26px;
+      font-size: 13px;
+      font-style: italic;
+      color: #e5c896;
+    }
+    .mode-btn {
+      display: block;
+      width: 100%;
+      text-align: left;
+      background: #5a2412;
+      border: 1px solid #8a6228;
+      padding: 14px 20px;
+      margin-bottom: 12px;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    .mode-btn:hover {
+      background: #7a3a20;
+      border-color: #f0c878;
+    }
+    .mode-title {
+      display: block;
+      font-size: 16px;
+      font-weight: bold;
+      color: #fff3d8;
+      margin-bottom: 4px;
+    }
+    .mode-desc {
+      display: block;
+      font-size: 12px;
+      color: #e6cfa4;
+    }
+    .help-btn {
+      margin-top: 14px;
+      background: #5a2412;
+      color: #fff3d8;
+      border: 1px solid #d9a548;
+      padding: 9px 18px;
+      font-size: 13px;
+      font-weight: bold;
+      cursor: pointer;
+    }
+    .help-btn:hover { background: #7a3a20; }
+  </style>
+</head>
+<body>
+  <div class="card-box">
+    <h1>❖ PALLANKUZHI ❖</h1>
+    <div class="subtitle">Traditional South Indian Mancala • Select a Mode to Play</div>
+
+    <button class="mode-btn" onclick="goToGame('1v1')">
+      <span class="mode-title">👥 2 Players</span>
+      <span class="mode-desc">Pass-and-play on one device: Player 1 (pits 1–7) vs Player 2 (pits 8–14).</span>
+    </button>
+
+    <button class="mode-btn" onclick="goToGame('ai_easy')">
+      <span class="mode-title">🌱 Normal Mode CPU</span>
+      <span class="mode-desc">Standard match against a CPU opponent that picks randomly from active pits.</span>
+    </button>
+
+    <button class="mode-btn" onclick="goToGame('ai_smart')">
+      <span class="mode-title">🧠 Smart CPU</span>
+      <span class="mode-desc">Strategic match against a CPU opponent that evaluates Pasu &amp; empty-pit captures.</span>
+    </button>
+
+    <button class="help-btn" onclick="showRules()">ℹ How to Play</button>
+  </div>
+
+  <script>
+    function goToGame(mode) {
+      window.location.href = `game.html?mode=${encodeURIComponent(mode)}`;
+    }
+
+    function showRules() {
+      alert(
+        "PALLANKUZHI RULES:\n\n" +
+        "1. Pits & Turns: Player 1 owns bottom pits (1–7); Player 2 / CPU owns top pits (8–14).\n" +
+        "2. Pasu Rule (4 Seeds): Whenever any pit reaches 4 seeds during sowing, its owner immediately captures those 4 seeds.\n" +
+        "3. Capture Rule: Landing in an empty pit captures all seeds from the next active pit.\n" +
+        "4. Round End & Shortage: Leftover seeds go to their owner's store bank, pits refill at 6 seeds each, and if a side cannot refill even one pit (< 6 seeds), the game ends."
+      );
+    }
+  </script>
+</body>
+</html>
