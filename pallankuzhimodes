@@ -1,0 +1,1241 @@
+import math
+import random
+import tkinter as tk
+from tkinter import messagebox
+
+
+# ----------------------------------------------------------------------------
+# 1. Circular Linked List Node
+# ----------------------------------------------------------------------------
+class Pit:
+
+  def __init__(self, pit_id):
+    self.id = pit_id  # 1 to 14
+    self.seeds = 6
+    self.active = True  # True if filled, False if dead/shortage for the round
+    self.next = None
+
+
+def create_board():
+  head = Pit(1)
+  tail = head
+  for i in range(2, 15):
+    new_pit = Pit(i)
+    tail.next = new_pit
+    tail = new_pit
+  tail.next = head
+  return head
+
+
+class PallankuzhiApp:
+
+  # ---- Rosewood / mahogany / brass palette ----
+  APP_BG = "#120a06"
+  FELT_BG = "#190e08"
+  FRAME_OUTER = "#140802"
+  FRAME_WOOD = "#5a2412"
+  FRAME_WOOD_LIGHT = "#7a3a20"
+  FRAME_WOOD_DARK = "#3c160a"
+  BRASS = "#d9a548"
+  BRASS_LIGHT = "#f0c878"
+  BRASS_DARK = "#8a6228"
+  PIT_RIM = "#3c160a"
+  PIT_RIM_LIGHT = "#5c2a12"
+  PIT_HOLLOW_0 = "#2c1409"
+  PIT_HOLLOW_1 = "#1c0c05"
+  PIT_HOLLOW_2 = "#120702"
+  PIT_HOLLOW_3 = "#090301"
+  PIT_HOLLOW_4 = "#030100"
+  DEAD_RIM = "#241209"
+  DEAD_HOLLOW = "#100805"
+  SHELL = "#f7efdc"
+  SHELL_MID = "#e2d2ac"
+  SHELL_SHADOW = "#b39f74"
+  POCKET_FILL = "#20100a"
+  POCKET_FILL_LIGHT = "#331a0e"
+
+  # Supported modes: "1v1", "ai_easy", "ai_smart"
+  MODE_LABELS = {
+      "1v1": "1v1 (2 Players)",
+      "ai_easy": "1 vs AI • Easy CPU",
+      "ai_smart": "1 vs AI • Smart CPU",
+  }
+
+  def __init__(self, root):
+    self.root = root
+    self.root.title("Pallankuzhi")
+    self.root.geometry("1220x900")
+    self.root.configure(bg=self.APP_BG)
+    self.root.resizable(False, False)
+
+    self.mode = "ai_smart"
+    self.game_gen = 0
+    self.board = create_board()
+    self.scores = {1: 0, 2: 0}
+    self.turn = 1
+    self.round_num = 1
+    self.animating = False
+
+    self.menu_frame = tk.Frame(root, bg=self.APP_BG)
+    self.game_frame = tk.Frame(root, bg=self.APP_BG)
+
+    self._build_menu_ui()
+    self._build_game_ui()
+    self.show_mode_menu()
+
+  # --------------------------------------------------------------------
+  # Mode helpers
+  # --------------------------------------------------------------------
+  def is_ai_mode(self):
+    return self.mode in ("ai_easy", "ai_smart")
+
+  def p2_display_name(self):
+    if self.mode == "ai_easy":
+      return "Easy CPU"
+    if self.mode == "ai_smart":
+      return "Smart CPU"
+    return "Player 2"
+
+  def p1_display_name(self):
+    return "Player 1 (You)" if self.is_ai_mode() else "Player 1"
+
+  # --------------------------------------------------------------------
+  # Mode Menu Screen
+  # --------------------------------------------------------------------
+  def _build_menu_ui(self):
+    center = tk.Frame(
+        self.menu_frame,
+        bg=self.FRAME_WOOD_DARK,
+        highlightbackground=self.BRASS,
+        highlightthickness=2,
+        padx=44,
+        pady=36,
+    )
+    center.place(relx=0.5, rely=0.5, anchor="center")
+
+    tk.Label(
+        center,
+        text="❖ PALLANKUZHI ❖",
+        font=("Georgia", 30, "bold"),
+        bg=self.FRAME_WOOD_DARK,
+        fg=self.BRASS_LIGHT,
+    ).pack()
+
+    tk.Label(
+        center,
+        text="Traditional South Indian Mancala  •  Choose Your Game Mode",
+        font=("Georgia", 12, "italic"),
+        bg=self.FRAME_WOOD_DARK,
+        fg="#e5c896",
+    ).pack(pady=(6, 26))
+
+    cards = [
+        (
+            "👥  1v1 (Two Players)",
+            "Take turns on the same device: Player 1 (pits 1–7) vs Player 2 (pits 8–14).",
+            "1v1",
+        ),
+        (
+            "🌱  1 vs AI — Easy CPU",
+            "Relaxed practice against a bot that picks randomly from active pits.",
+            "ai_easy",
+        ),
+        (
+            "🧠  1 vs AI — Smart CPU",
+            "Competitive match against a bot that evaluates Pasu & empty-pit captures.",
+            "ai_smart",
+        ),
+    ]
+
+    for title, desc, mode_key in cards:
+      card = tk.Frame(
+          center,
+          bg=self.FRAME_WOOD,
+          highlightbackground=self.BRASS_DARK,
+          highlightthickness=1,
+          padx=22,
+          pady=14,
+          cursor="hand2",
+      )
+      card.pack(fill=tk.X, pady=8)
+
+      lbl_title = tk.Label(
+          card,
+          text=title,
+          font=("Georgia", 14, "bold"),
+          bg=self.FRAME_WOOD,
+          fg="#fff3d8",
+          anchor="w",
+      )
+      lbl_title.pack(fill=tk.X)
+
+      lbl_desc = tk.Label(
+          card,
+          text=desc,
+          font=("Georgia", 10),
+          bg=self.FRAME_WOOD,
+          fg="#e6cfa4",
+          anchor="w",
+      )
+      lbl_desc.pack(fill=tk.X, pady=(3, 0))
+
+      def _on_enter(e, c=card, t=lbl_title, d=lbl_desc):
+        c.config(bg=self.FRAME_WOOD_LIGHT, highlightbackground=self.BRASS_LIGHT)
+        t.config(bg=self.FRAME_WOOD_LIGHT)
+        d.config(bg=self.FRAME_WOOD_LIGHT)
+
+      def _on_leave(e, c=card, t=lbl_title, d=lbl_desc):
+        c.config(bg=self.FRAME_WOOD, highlightbackground=self.BRASS_DARK)
+        t.config(bg=self.FRAME_WOOD)
+        d.config(bg=self.FRAME_WOOD)
+
+      for widget in (card, lbl_title, lbl_desc):
+        widget.bind("<Enter>", _on_enter)
+        widget.bind("<Leave>", _on_leave)
+        widget.bind("<Button-1>", lambda e, m=mode_key: self.start_mode(m))
+
+    menu_btns = tk.Frame(center, bg=self.FRAME_WOOD_DARK)
+    menu_btns.pack(pady=(20, 0))
+    self._make_wood_button(
+        menu_btns, "ℹ  How to Play", self.show_help
+    ).pack(side=tk.LEFT, padx=8)
+
+  def show_mode_menu(self):
+    self.game_gen += 1
+    self.animating = False
+    self.game_frame.pack_forget()
+    self.menu_frame.pack(fill=tk.BOTH, expand=True)
+
+  def start_mode(self, mode_key):
+    self.mode = mode_key
+    self.menu_frame.pack_forget()
+    self.game_frame.pack(fill=tk.BOTH, expand=True, padx=16, pady=12)
+    self._refresh_mode_ui()
+    self.reset_game()
+
+  # --------------------------------------------------------------------
+  # Main Game Screen
+  # --------------------------------------------------------------------
+  def _build_game_ui(self):
+    outer = self.game_frame
+
+    header = tk.Frame(outer, bg=self.APP_BG)
+    header.pack(fill=tk.X)
+    tk.Frame(header, bg=self.BRASS_DARK, height=2).pack(
+        side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 16), pady=16
+    )
+    title_box = tk.Frame(header, bg=self.APP_BG)
+    title_box.pack(side=tk.LEFT)
+    tk.Label(
+        title_box,
+        text="PALLANKUZHI",
+        font=("Georgia", 26, "bold"),
+        bg=self.APP_BG,
+        fg=self.BRASS,
+    ).pack()
+    self.mode_badge_lbl = tk.Label(
+        title_box,
+        text="",
+        font=("Georgia", 9, "bold"),
+        bg=self.APP_BG,
+        fg="#e5c896",
+    )
+    self.mode_badge_lbl.pack()
+    tk.Frame(header, bg=self.BRASS_DARK, height=2).pack(
+        side=tk.LEFT, fill=tk.X, expand=True, padx=(16, 0), pady=16
+    )
+
+    status_wrap = tk.Frame(outer, bg=self.FRAME_OUTER)
+    status_wrap.pack(fill=tk.X, pady=(6, 10))
+    self.status_label = tk.Label(
+        status_wrap,
+        text="",
+        font=("Georgia", 12, "bold"),
+        bg=self.FRAME_WOOD_DARK,
+        fg="#fff3d8",
+        padx=16,
+        pady=10,
+    )
+    self.status_label.pack(fill=tk.X, padx=2, pady=2)
+
+    score_frame = tk.Frame(outer, bg=self.APP_BG)
+    score_frame.pack(pady=(0, 6))
+    self.p1_title_lbl, self.p1_chip = self._make_score_chip(
+        score_frame, "PLAYER 1"
+    )
+    self.p1_chip.master.pack(side=tk.LEFT, padx=10)
+    tk.Label(
+        score_frame,
+        text="✦",
+        font=("Georgia", 16),
+        bg=self.APP_BG,
+        fg=self.BRASS,
+    ).pack(side=tk.LEFT, padx=6)
+    self.p2_title_lbl, self.p2_chip = self._make_score_chip(
+        score_frame, "PLAYER 2"
+    )
+    self.p2_chip.master.pack(side=tk.LEFT, padx=10)
+
+    banks_frame = tk.Frame(outer, bg=self.APP_BG)
+    banks_frame.pack(pady=(0, 4))
+    self.bank1_canvas = tk.Canvas(
+        banks_frame, bg=self.APP_BG, highlightthickness=0, width=580, height=92
+    )
+    self.bank1_canvas.pack(side=tk.LEFT)
+    self.bank2_canvas = tk.Canvas(
+        banks_frame, bg=self.APP_BG, highlightthickness=0, width=580, height=92
+    )
+    self.bank2_canvas.pack(side=tk.LEFT)
+
+    board_wrap = tk.Frame(outer, bg=self.APP_BG)
+    board_wrap.pack(pady=4)
+    self.canvas = tk.Canvas(
+        board_wrap,
+        bg=self.FELT_BG,
+        highlightthickness=0,
+        width=1180,
+        height=480,
+    )
+    self.canvas.pack()
+    self.canvas.bind("<Button-1>", self.on_canvas_click)
+    self.pit_coords = {}
+
+    btn_frame = tk.Frame(outer, bg=self.APP_BG)
+    btn_frame.place(relx=1.0, rely=1.0, anchor="se", x=-14, y=-14)
+    self._make_wood_button(btn_frame, "ℹ  How to Play", self.show_help).pack(
+        side=tk.RIGHT, padx=(8, 0)
+    )
+    self._make_wood_button(btn_frame, "📊  Stats", self.show_stats).pack(
+        side=tk.RIGHT, padx=(8, 0)
+    )
+    self._make_wood_button(btn_frame, "⏹  End Game", self.end_game_now).pack(
+        side=tk.RIGHT, padx=(8, 0)
+    )
+    self._make_wood_button(btn_frame, "⟳  New Game", self.reset_game).pack(
+        side=tk.RIGHT, padx=(8, 0)
+    )
+    self._make_wood_button(btn_frame, "☰  Modes", self.show_mode_menu).pack(
+        side=tk.RIGHT, padx=(8, 0)
+    )
+
+  def _refresh_mode_ui(self):
+    self.mode_badge_lbl.config(text=f"MODE: {self.MODE_LABELS[self.mode].upper()}")
+    self.p1_title_lbl.config(text=self.p1_display_name().upper())
+    self.p2_title_lbl.config(text=self.p2_display_name().upper())
+
+  def _make_score_chip(self, parent, title):
+    chip = tk.Frame(
+        parent,
+        bg=self.FRAME_WOOD_DARK,
+        highlightbackground=self.BRASS,
+        highlightthickness=1,
+    )
+    title_lbl = tk.Label(
+        chip,
+        text=title,
+        font=("Georgia", 9, "bold"),
+        bg=self.FRAME_WOOD_DARK,
+        fg="#d9b67c",
+    )
+    title_lbl.pack(padx=18, pady=(6, 0))
+    value = tk.Label(
+        chip,
+        text="0",
+        font=("Verdana", 18, "bold"),
+        bg=self.FRAME_WOOD_DARK,
+        fg=self.BRASS_LIGHT,
+    )
+    value.pack(padx=18, pady=(0, 6))
+    return title_lbl, value
+
+  def update_score_chips(self):
+    self.p1_chip.config(text=str(self.scores[1]))
+    self.p2_chip.config(text=str(self.scores[2]))
+
+  def _make_wood_button(self, parent, text, command):
+    btn = tk.Label(
+        parent,
+        text=text,
+        font=("Georgia", 11, "bold"),
+        bg=self.FRAME_WOOD,
+        fg="#fff3d8",
+        padx=14,
+        pady=8,
+        cursor="hand2",
+        highlightbackground=self.BRASS,
+        highlightthickness=1,
+        bd=0,
+    )
+    btn.bind("<Enter>", lambda e: btn.config(bg=self.FRAME_WOOD_LIGHT))
+    btn.bind("<Leave>", lambda e: btn.config(bg=self.FRAME_WOOD))
+    btn.bind("<Button-1>", lambda e: command())
+    return btn
+
+  def set_status(self, message):
+    self.status_label.config(text=f"ROUND {self.round_num}   •   {message}")
+
+  # --------------------------------------------------------------------
+  # Game-state actions
+  # --------------------------------------------------------------------
+  def reset_game(self):
+    self.game_gen += 1
+    self.board = create_board()
+    self.scores = {1: 0, 2: 0}
+    self.turn = 1
+    self.round_num = 1
+    self.animating = False
+    start_msg = (
+        "Your Turn: choose a pit from the BOTTOM row (1-7)"
+        if self.is_ai_mode()
+        else "Player 1's Turn: choose a pit from the BOTTOM row (1-7)"
+    )
+    self.set_status(start_msg)
+    self.draw_board()
+    self.draw_banks()
+
+  def end_game_now(self):
+    if self.animating:
+      return
+    temp = self.board
+    for _ in range(14):
+      if temp.seeds > 0:
+        self.scores[1 if 1 <= temp.id <= 7 else 2] += temp.seeds
+        temp.seeds = 0
+      temp = temp.next
+    self.draw_board()
+    self.draw_banks()
+    s1, s2 = self.scores[1], self.scores[2]
+    p1_name = self.p1_display_name()
+    p2_name = self.p2_display_name()
+    if s1 > s2:
+      msg = f"🎉 Hooray! {p1_name} Wins the Game!"
+    elif s2 > s1:
+      msg = f"🎉 Hooray! {p2_name} Wins the Game!"
+    else:
+      msg = "🤝 It's a Tie!"
+    messagebox.showinfo(
+        "Game Over",
+        f"{msg}\n\nFinal Scores:\n• {p1_name}: {s1} seeds\n• {p2_name}:"
+        f" {s2} seeds",
+    )
+    self.reset_game()
+
+  def show_stats(self):
+    p1_name = self.p1_display_name()
+    p2_name = self.p2_display_name()
+    messagebox.showinfo(
+        "Game Statistics",
+        f"📊 Match Stats:\n• Mode: {self.MODE_LABELS[self.mode]}\n• Round:"
+        f" {self.round_num}\n• {p1_name} Store Bank: {self.scores[1]} seeds\n•"
+        f" {p2_name} Store Bank: {self.scores[2]} seeds",
+    )
+
+  def show_help(self):
+    rules = (
+        "📜 PALLANKUZHI RULES:\n\n"
+        "1. Modes: Play 1v1 on one screen, or challenge Easy CPU / Smart CPU"
+        " in 1 vs AI mode.\n"
+        "2. Pits & Turns: Player 1 owns bottom pits (1-7); Player 2 / CPU"
+        " owns top pits (8-14).\n"
+        "3. Pasu Rule (4 Seeds): whenever any pit reaches 4 seeds during"
+        " sowing, its owner immediately captures those 4 seeds.\n"
+        "4. Capture Rule: landing in an empty pit captures all seeds from"
+        " the next active pit.\n"
+        "5. Round End & Shortage: leftover seeds go to their owner's bank,"
+        " pits refill at 6 seeds each, and if a side cannot refill even one"
+        " pit (< 6 seeds), the game ends."
+    )
+    messagebox.showinfo("How to Play", rules)
+
+  # --------------------------------------------------------------------
+  # AI Move Selection (Easy CPU vs Smart CPU)
+  # --------------------------------------------------------------------
+  def _simulate_ai_move(self, start_pit_id):
+    snap = {}
+    temp = self.board
+    for _ in range(14):
+      snap[temp.id] = [temp.seeds, temp.active]
+      temp = temp.next
+
+    def next_active_id(pid):
+      nid = (pid % 14) + 1
+      while not snap[nid][1]:
+        nid = (nid % 14) + 1
+      return nid
+
+    ai_gain = 0
+    p1_gain = 0
+    curr_id = start_pit_id
+    hand = snap[curr_id][0]
+    snap[curr_id][0] = 0
+
+    steps = 0
+    while steps < 300:
+      steps += 1
+      while hand > 0:
+        curr_id = next_active_id(curr_id)
+        snap[curr_id][0] += 1
+        hand -= 1
+        if snap[curr_id][0] == 4:
+          snap[curr_id][0] = 0
+          if 8 <= curr_id <= 14:
+            ai_gain += 4
+          else:
+            p1_gain += 4
+
+      nxt_id = next_active_id(curr_id)
+      if snap[nxt_id][0] > 0:
+        hand = snap[nxt_id][0]
+        snap[nxt_id][0] = 0
+        curr_id = nxt_id
+      else:
+        cap_id = next_active_id(nxt_id)
+        if snap[cap_id][0] > 0:
+          ai_gain += snap[cap_id][0]
+          snap[cap_id][0] = 0
+        break
+
+    return ai_gain - p1_gain
+
+  def choose_ai_pit(self):
+    valid_pits = []
+    temp = self.board
+    for _ in range(14):
+      if 8 <= temp.id <= 14 and temp.active and temp.seeds > 0:
+        valid_pits.append(temp.id)
+      temp = temp.next
+
+    if not valid_pits:
+      return None
+
+    if self.mode == "ai_easy":
+      return random.choice(valid_pits)
+
+    best_score = -9999
+    best_pits = []
+    for pid in valid_pits:
+      score = self._simulate_ai_move(pid)
+      if score > best_score:
+        best_score = score
+        best_pits = [pid]
+      elif score == best_score:
+        best_pits.append(pid)
+
+    return random.choice(best_pits)
+
+  def run_ai_turn(self, gen):
+    if (
+        gen != self.game_gen
+        or not self.is_ai_mode()
+        or self.turn != 2
+        or self.animating
+    ):
+      return
+    chosen_pit = self.choose_ai_pit()
+    if chosen_pit is not None:
+      self.handle_turn(chosen_pit, is_ai=True)
+
+  # --------------------------------------------------------------------
+  # Drawing helpers
+  # --------------------------------------------------------------------
+  def wood_grain_rect(self, x1, y1, x2, y2):
+    tones = [
+        self.FRAME_WOOD_DARK,
+        self.FRAME_WOOD,
+        self.FRAME_WOOD_LIGHT,
+        self.FRAME_WOOD,
+        self.FRAME_WOOD_DARK,
+    ]
+    height = y2 - y1
+    band_h = max(height / (len(tones) * 4), 6)
+    y, i = y1, 0
+    while y < y2:
+      self.canvas.create_rectangle(
+          x1,
+          y,
+          x2,
+          min(y + band_h, y2),
+          fill=tones[i % len(tones)],
+          outline="",
+      )
+      y += band_h
+      i += 1
+    plank_w = 150
+    x = x1 + plank_w
+    while x < x2:
+      self.canvas.create_line(x, y1, x, y2, fill="#2e1208", width=1)
+      x += plank_w
+
+  def draw_medallion(self, cx, cy, r=12):
+    self.canvas.create_oval(
+        cx - r,
+        cy - r,
+        cx + r,
+        cy + r,
+        fill=self.FRAME_WOOD_DARK,
+        outline=self.BRASS,
+        width=2,
+    )
+    for i in range(8):
+      a = math.radians(i * 45)
+      self.canvas.create_line(
+          cx,
+          cy,
+          cx + (r - 3) * math.cos(a),
+          cy + (r - 3) * math.sin(a),
+          fill=self.BRASS,
+          width=1,
+      )
+    self.canvas.create_oval(
+        cx - 3, cy - 3, cx + 3, cy + 3, fill=self.BRASS_LIGHT, outline=""
+    )
+
+  def draw_rope_border(self, x1, y1, x2, y2):
+    self.canvas.create_rectangle(x1, y1, x2, y2, outline=self.BRASS, width=2)
+    self.canvas.create_rectangle(
+        x1 + 5, y1 + 5, x2 - 5, y2 - 5, outline=self.BRASS_DARK, width=1
+    )
+    step = 16
+    x = x1
+    while x < x2:
+      self.canvas.create_line(x, y1, x, y1 + 5, fill=self.BRASS_DARK)
+      self.canvas.create_line(x, y2, x, y2 - 5, fill=self.BRASS_DARK)
+      x += step
+
+  def draw_seed_shell(self, x, y, angle_deg=0.0, size=7):
+    rx, ry = size, size * 0.68
+    self.canvas.create_oval(
+        x - rx + 1,
+        y - ry + 2,
+        x + rx + 1,
+        y + ry + 2,
+        fill="#000000",
+        outline="",
+    )
+    self.canvas.create_oval(
+        x - rx,
+        y - ry,
+        x + rx,
+        y + ry,
+        fill=self.SHELL,
+        outline=self.SHELL_SHADOW,
+        width=1,
+    )
+    self.canvas.create_arc(
+        x - rx,
+        y - ry,
+        x + rx,
+        y + ry,
+        start=200,
+        extent=140,
+        style=tk.CHORD,
+        fill=self.SHELL_MID,
+        outline="",
+    )
+    self.canvas.create_line(
+        x - rx * 0.55,
+        y,
+        x + rx * 0.55,
+        y,
+        fill=self.SHELL_SHADOW,
+        width=1,
+    )
+    self.canvas.create_oval(
+        x - rx * 0.4,
+        y - ry * 0.7,
+        x - rx * 0.05,
+        y - ry * 0.25,
+        fill="#ffffff",
+        outline="",
+    )
+
+  def draw_seeds_cluster(self, cx, cy, count, spread):
+    if count <= 0:
+      return
+    rnd = random.Random(1000 + count * 7 + int(cx) + int(cy))
+    shown = min(count, 14)
+    for i in range(shown):
+      ring = 0 if shown <= 1 else min(i // 6, 2)
+      ring_count = min(shown - ring * 6, 6) if ring < 2 else shown - 12
+      idx_in_ring = i - ring * 6
+      n_in_ring = max(ring_count, 1)
+      base_angle = (360 / n_in_ring) * idx_in_ring + ring * 20
+      r = spread * (0.0 if ring == 0 and shown <= 1 else (0.35 + 0.3 * ring))
+      jitter = rnd.uniform(-4, 4)
+      sx = cx + r * math.cos(math.radians(base_angle)) + jitter
+      sy = cy + r * math.sin(math.radians(base_angle)) + jitter * 0.6
+      self.draw_seed_shell(sx, sy, angle_deg=rnd.uniform(0, 360), size=6.5)
+    if count > 14:
+      self.canvas.create_text(
+          cx,
+          cy + spread + 14,
+          text=f"+{count - 14}",
+          font=("Verdana", 8, "bold"),
+          fill=self.BRASS,
+      )
+
+  # --------------------------------------------------------------------
+  # Main board render
+  # --------------------------------------------------------------------
+  def draw_board(self):
+    self.canvas.delete("all")
+    W, H = 1180, 480
+
+    self.canvas.create_rectangle(
+        16, 18, W - 10, H - 6, fill="#0a0503", outline=""
+    )
+    self.canvas.create_rectangle(
+        8,
+        10,
+        W - 14,
+        H - 12,
+        fill=self.FRAME_OUTER,
+        outline=self.FRAME_WOOD_DARK,
+        width=6,
+    )
+    self.draw_rope_border(24, 26, W - 30, H - 28)
+
+    self.wood_grain_rect(40, 42, W - 46, H - 44)
+    self.canvas.create_rectangle(
+        40, 42, W - 46, H - 44, outline=self.FRAME_WOOD_DARK, width=3
+    )
+    self.canvas.create_rectangle(
+        44, 46, W - 50, H - 48, outline="#2e1208", width=1
+    )
+
+    for fx, fy in ((70, 70), (W - 76, 70), (70, H - 74), (W - 76, H - 74)):
+      self.draw_medallion(fx, fy)
+
+    self.canvas.create_rectangle(
+        W / 2 - 110,
+        36,
+        W / 2 + 110,
+        68,
+        fill=self.FRAME_WOOD_DARK,
+        outline=self.BRASS,
+        width=1,
+    )
+    self.canvas.create_text(
+        W / 2,
+        52,
+        text="❖ PALLANKUZHI ❖",
+        font=("Georgia", 14, "bold"),
+        fill=self.BRASS_LIGHT,
+    )
+
+    self.canvas.create_line(
+        150, H / 2, W - 156, H / 2, fill="#2e1208", width=5
+    )
+    self.canvas.create_line(
+        150,
+        H / 2,
+        W - 156,
+        H / 2,
+        fill=self.BRASS_DARK,
+        width=1,
+        dash=(9, 7),
+    )
+
+    temp = self.board
+    pit_data = {}
+    for _ in range(14):
+      pit_data[temp.id] = (temp.seeds, temp.active)
+      temp = temp.next
+
+    radius = 40
+    row_top_y = H / 2 - 100
+    row_bottom_y = H / 2 + 100
+    left_x = 150
+    right_x = W - 150
+    col_gap = (right_x - left_x) / 6
+
+    for i, pit_id in enumerate(range(14, 7, -1)):
+      cx = left_x + i * col_gap
+      seeds, active = pit_data[pit_id]
+      self.draw_pit(cx, row_top_y, radius, pit_id, seeds, active, owner=2)
+
+    for i, pit_id in enumerate(range(1, 8)):
+      cx = left_x + i * col_gap
+      seeds, active = pit_data[pit_id]
+      self.draw_pit(cx, row_bottom_y, radius, pit_id, seeds, active, owner=1)
+
+    self.canvas.create_text(
+        W / 2,
+        H - 22,
+        text="seeds travel: 1→2→...→7→8→9...→14→1 (looping)",
+        font=("Arial", 8, "italic"),
+        fill="#caa978",
+    )
+
+  def draw_pit(self, cx, cy, radius, pit_id, seed_count, active, owner):
+    self.pit_coords[pit_id] = (cx, cy, radius)
+
+    for k in range(3, 0, -1):
+      rr = radius + k * 4
+      self.canvas.create_oval(
+          cx - rr,
+          cy - rr + 2,
+          cx + rr,
+          cy + rr + 4,
+          outline="",
+          fill="#000000",
+          stipple="gray25" if k > 1 else "gray50",
+      )
+
+    if not active:
+      self.canvas.create_oval(
+          cx - radius - 4,
+          cy - radius - 4,
+          cx + radius + 4,
+          cy + radius + 4,
+          fill=self.DEAD_RIM,
+          outline="#1a0c05",
+          width=2,
+      )
+      self.canvas.create_oval(
+          cx - radius,
+          cy - radius,
+          cx + radius,
+          cy + radius,
+          fill=self.DEAD_HOLLOW,
+          outline=self.DEAD_RIM,
+          width=1,
+      )
+      self.canvas.create_line(
+          cx - radius * 0.5,
+          cy - radius * 0.5,
+          cx + radius * 0.5,
+          cy + radius * 0.5,
+          fill="#3a2314",
+          width=1,
+      )
+      self.canvas.create_line(
+          cx + radius * 0.5,
+          cy - radius * 0.5,
+          cx - radius * 0.5,
+          cy + radius * 0.5,
+          fill="#3a2314",
+          width=1,
+      )
+      self.canvas.create_text(
+          cx, cy, text="dead", font=("Arial", 7, "italic"), fill="#5a4330"
+      )
+      badge_y = cy - radius - 18 if owner == 2 else cy + radius + 18
+      self.canvas.create_oval(
+          cx - 15,
+          badge_y - 12,
+          cx + 15,
+          badge_y + 12,
+          fill=self.FRAME_WOOD_DARK,
+          outline=self.BRASS,
+          width=2,
+      )
+      self.canvas.create_text(
+          cx,
+          badge_y,
+          text=str(seed_count),
+          font=("Arial", 10, "bold"),
+          fill="#6e573e",
+      )
+      return
+
+    is_turn = self.turn == owner
+
+    rim_outline = self.BRASS if is_turn else self.BRASS_DARK
+    self.canvas.create_oval(
+        cx - radius - 7,
+        cy - radius - 7,
+        cx + radius + 7,
+        cy + radius + 7,
+        fill=self.PIT_RIM_LIGHT,
+        outline=rim_outline,
+        width=3 if is_turn else 2,
+    )
+    self.canvas.create_oval(
+        cx - radius - 2,
+        cy - radius - 2,
+        cx + radius + 2,
+        cy + radius + 2,
+        fill=self.PIT_RIM,
+        outline=self.FRAME_WOOD_DARK,
+        width=1,
+    )
+
+    ring_colors = [
+        self.PIT_HOLLOW_0,
+        self.PIT_HOLLOW_1,
+        self.PIT_HOLLOW_2,
+        self.PIT_HOLLOW_3,
+        self.PIT_HOLLOW_4,
+    ]
+    n = len(ring_colors)
+    for idx in range(n):
+      frac = (n - idx) / n
+      rr = radius * frac
+      ox, oy = -1.5 * (n - idx), -2.0 * (n - idx)
+      self.canvas.create_oval(
+          cx - rr + ox,
+          cy - rr + oy,
+          cx + rr + ox,
+          cy + rr + oy,
+          fill=ring_colors[idx],
+          outline="",
+      )
+
+    self.canvas.create_arc(
+        cx - radius + 3,
+        cy - radius + 3,
+        cx + radius - 3,
+        cy + radius - 3,
+        start=250,
+        extent=80,
+        style=tk.ARC,
+        outline=self.PIT_RIM_LIGHT,
+        width=3,
+    )
+    self.canvas.create_arc(
+        cx - radius + 3,
+        cy - radius + 3,
+        cx + radius - 3,
+        cy + radius - 3,
+        start=60,
+        extent=50,
+        style=tk.ARC,
+        outline="#7a3a1c",
+        width=1,
+    )
+
+    self.draw_seeds_cluster(cx, cy, seed_count, spread=radius * 0.5)
+
+    badge_y = cy - radius - 20 if owner == 2 else cy + radius + 20
+    self.canvas.create_oval(
+        cx - 15,
+        badge_y - 12,
+        cx + 15,
+        badge_y + 12,
+        fill=self.FRAME_WOOD_DARK,
+        outline=self.BRASS,
+        width=2,
+    )
+    self.canvas.create_text(
+        cx,
+        badge_y,
+        text=str(seed_count),
+        font=("Arial", 10, "bold"),
+        fill=self.BRASS_LIGHT,
+    )
+
+  # --------------------------------------------------------------------
+  # Big oval storage banks
+  # --------------------------------------------------------------------
+  def draw_banks(self):
+    self.update_score_chips()
+    self._draw_one_bank(self.bank2_canvas, player=2)
+    self._draw_one_bank(self.bank1_canvas, player=1)
+
+  def _draw_one_bank(self, canvas, player):
+    canvas.delete("all")
+    W, Hc = 580, 92
+    cx = W / 2
+    ow, oh = 170, 30
+    oy = 36
+
+    canvas.create_oval(
+        cx - ow,
+        oy - oh,
+        cx + ow,
+        oy + oh,
+        fill=self.POCKET_FILL,
+        outline=self.BRASS,
+        width=3,
+    )
+    canvas.create_oval(
+        cx - ow + 8,
+        oy - oh + 7,
+        cx + ow - 8,
+        oy + oh - 7,
+        outline=self.BRASS_DARK,
+        width=1,
+    )
+
+    score = self.scores[player]
+    shown = min(score, 12)
+    rnd = random.Random(300 + player)
+    per_row = 6
+    for i in range(shown):
+      col = i % per_row
+      row = i // per_row
+      xx = cx - 100 + col * 40 + rnd.uniform(-5, 5)
+      yy = oy - 11 + row * 22 + rnd.uniform(-2, 2)
+      self.draw_seed_shell_on(canvas, xx, yy, size=7)
+
+    label_name = (
+        self.p1_display_name().upper()
+        if player == 1
+        else self.p2_display_name().upper()
+    )
+    canvas.create_text(
+        cx,
+        oy + oh + 16,
+        text=f"{label_name}  •  {score} seeds",
+        font=("Georgia", 12, "bold"),
+        fill=self.BRASS_LIGHT,
+    )
+
+  def draw_seed_shell_on(self, canvas, x, y, size=7):
+    rx, ry = size, size * 0.68
+    canvas.create_oval(
+        x - rx,
+        y - ry,
+        x + rx,
+        y + ry,
+        fill=self.SHELL,
+        outline=self.SHELL_SHADOW,
+        width=1,
+    )
+    canvas.create_line(
+        x - rx * 0.55,
+        y,
+        x + rx * 0.55,
+        y,
+        fill=self.SHELL_SHADOW,
+        width=1,
+    )
+
+  # --------------------------------------------------------------------
+  # Board-state helpers
+  # --------------------------------------------------------------------
+  def check_side_empty(self, player):
+    temp = self.board
+    for _ in range(14):
+      if player == 1 and 1 <= temp.id <= 7 and temp.active and temp.seeds > 0:
+        return False
+      if player == 2 and 8 <= temp.id <= 14 and temp.active and temp.seeds > 0:
+        return False
+      temp = temp.next
+    return True
+
+  def trigger_next_round_redistribution(self):
+    temp = self.board
+    for _ in range(14):
+      if temp.seeds > 0:
+        if 1 <= temp.id <= 7:
+          self.scores[1] += temp.seeds
+        else:
+          self.scores[2] += temp.seeds
+        temp.seeds = 0
+      temp = temp.next
+
+    s1, s2 = self.scores[1], self.scores[2]
+    p1_active_count = min(7, s1 // 6)
+    p2_active_count = min(7, s2 // 6)
+    p1_name = self.p1_display_name()
+    p2_name = self.p2_display_name()
+
+    if p1_active_count == 0 or p2_active_count == 0:
+      winner = (
+          p1_name if s1 > s2 else p2_name if s2 > s1 else "Nobody (Tie)"
+      )
+      if winner != "Nobody (Tie)":
+        msg = (
+            f"🎉 Hooray! {winner} Wins the Game!\n\nFinal Bank Scores:\n"
+            f"• {p1_name}: {s1} seeds\n• {p2_name}: {s2} seeds"
+        )
+      else:
+        msg = (
+            f"🤝 It's a Tie!\n\nFinal Bank Scores:\n• {p1_name}: {s1} seeds\n"
+            f"• {p2_name}: {s2} seeds"
+        )
+      self.draw_banks()
+      messagebox.showinfo("Game Over", msg)
+      self.reset_game()
+      return
+
+    self.scores[1] -= p1_active_count * 6
+    self.scores[2] -= p2_active_count * 6
+
+    temp = self.board
+    for _ in range(14):
+      if 1 <= temp.id <= 7:
+        if temp.id <= p1_active_count:
+          temp.active, temp.seeds = True, 6
+        else:
+          temp.active, temp.seeds = False, 0
+      else:
+        offset_id = temp.id - 7
+        if offset_id <= p2_active_count:
+          temp.active, temp.seeds = True, 6
+        else:
+          temp.active, temp.seeds = False, 0
+      temp = temp.next
+
+    self.round_num += 1
+    self.draw_banks()
+    messagebox.showinfo(
+        f"Round {self.round_num} Starting!",
+        f"Round completed and seeds redistributed!\n• {p1_name} active pits:"
+        f" {p1_active_count}/7\n• {p2_name} active pits:"
+        f" {p2_active_count}/7",
+    )
+    self.turn = 1
+    start_msg = (
+        "Your Turn: choose a pit from the BOTTOM row (1-7)"
+        if self.is_ai_mode()
+        else "Player 1's Turn: choose a pit from the BOTTOM row (1-7)"
+    )
+    self.set_status(start_msg)
+    self.draw_board()
+
+  # --------------------------------------------------------------------
+  # Game interaction
+  # --------------------------------------------------------------------
+  def on_canvas_click(self, event):
+    if self.animating:
+      return
+    if self.is_ai_mode() and self.turn == 2:
+      return
+    x, y = event.x, event.y
+    clicked_pit = None
+    for pit_id, (cx, cy, radius) in self.pit_coords.items():
+      if math.hypot(x - cx, y - cy) <= radius:
+        clicked_pit = pit_id
+        break
+    if clicked_pit is not None:
+      self.handle_turn(clicked_pit)
+
+  def handle_turn(self, pit_id, is_ai=False):
+    p2_name = self.p2_display_name()
+    if self.turn == 1 and not (1 <= pit_id <= 7):
+      messagebox.showwarning(
+          "Side Locked",
+          f"🔒 It's Player 1's turn! Cannot play on {p2_name}'s side.",
+      )
+      return
+    if self.turn == 2 and not (8 <= pit_id <= 14):
+      if not is_ai:
+        messagebox.showwarning(
+            "Side Locked",
+            f"🔒 It's {p2_name}'s turn! Cannot play on Player 1 side.",
+        )
+      return
+
+    current = self.board
+    while current.id != pit_id:
+      current = current.next
+
+    if not current.active:
+      if not is_ai:
+        messagebox.showerror(
+            "Dead Pit", "This pit is dead/inactive for this round!"
+        )
+      return
+    if current.seeds == 0:
+      if not is_ai:
+        messagebox.showerror("Empty Pit", "This pit is empty! Choose another.")
+      return
+
+    self.animating = True
+    hand = current.seeds
+    current.seeds = 0
+    actor = p2_name if is_ai else f"Player {self.turn}"
+    self.set_status(f"{actor} sowing from Pit {pit_id}...")
+    self.draw_board()
+
+    self.sow_sequence(current, hand, self.game_gen)
+
+  def sow_sequence(self, current, hand, gen):
+    if gen != self.game_gen:
+      return
+
+    if hand > 0:
+      current = current.next
+      while not current.active:
+        current = current.next
+
+      current.seeds += 1
+      hand -= 1
+      self.set_status(
+          f"Sowing into Pit {current.id}... ({hand} seeds remaining in hand)"
+      )
+      self.draw_board()
+
+      if current.seeds == 4:
+        current.seeds = 0
+        owner = 1 if (1 <= current.id <= 7) else 2
+        owner_name = self.p2_display_name() if owner == 2 else "Player 1"
+        self.scores[owner] += 4
+        self.draw_banks()
+        self.set_status(
+            f"✨ PASU RULE! Pit {current.id} reached 4 seeds! "
+            f"{owner_name} collected 4 seeds!"
+        )
+        self.draw_board()
+
+      self.root.after(400, lambda: self.sow_sequence(current, hand, gen))
+    else:
+      next_pit = current.next
+      while not next_pit.active:
+        next_pit = next_pit.next
+
+      if next_pit.seeds > 0:
+        hand = next_pit.seeds
+        next_pit.seeds = 0
+        self.set_status(
+            f"➡️ Pit {next_pit.id} has seeds. Picking them up to continue..."
+        )
+        self.draw_board()
+        self.root.after(500, lambda: self.sow_sequence(next_pit, hand, gen))
+      else:
+        capture_pit = next_pit.next
+        while not capture_pit.active:
+          capture_pit = capture_pit.next
+
+        if capture_pit.seeds > 0:
+          captured = capture_pit.seeds
+          capture_pit.seeds = 0
+          capturing_player = self.turn
+          cap_name = (
+              self.p2_display_name() if capturing_player == 2 else "Player 1"
+          )
+          self.scores[capturing_player] += captured
+          self.draw_banks()
+          self.set_status(
+              f"🎯 CAPTURE! Pit {next_pit.id} empty. {cap_name} "
+              f"captured {captured} seeds from Pit {capture_pit.id}!"
+          )
+        else:
+          self.set_status("Turn ended. Two consecutive empty pits found.")
+
+        self.draw_board()
+
+        self.turn = 2 if self.turn == 1 else 1
+        self.animating = False
+
+        if self.check_side_empty(self.turn):
+          self.trigger_next_round_redistribution()
+          return
+
+        if self.turn == 1:
+          t_msg = (
+              "Your Turn (BOTTOM row 1-7). Click a pit."
+              if self.is_ai_mode()
+              else "Player 1's Turn (BOTTOM row 1-7). Click a pit."
+          )
+          self.set_status(f"Turn finished. {t_msg}")
+          self.draw_board()
+        else:
+          if self.is_ai_mode():
+            self.set_status(f"{self.p2_display_name()} is thinking...")
+            self.draw_board()
+            self.root.after(700, lambda: self.run_ai_turn(gen))
+          else:
+            self.set_status(
+                "Turn finished. Player 2's Turn (TOP row 8-14). Click a pit."
+            )
+            self.draw_board()
+
+
+if __name__ == "__main__":
+  root = tk.Tk()
+  app = PallankuzhiApp(root)
+  root.mainloop()
